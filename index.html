@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f7f5">
+    <meta name="description" content="使用演示数据体验预约时间、路线和出发准备的一页计划。">
+    <title>看病出行管家 · 出发计划</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#main" aria-label="看病出行管家，回到计划">
+        <span class="brand-mark" aria-hidden="true">行</span>
+        <span>看病出行管家</span>
+      </a>
+      <span class="header-note">预约出发计划</span>
+    </header>
+
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">一次就诊 · 一份计划</p>
+        <h1 id="page-title">把预约时间，变成出发时间。</h1>
+        <p class="intro-copy">确认地点和预约时间，看看路线、预留缓冲，再核对出门准备。</p>
+        <div class="demo-banner" role="note">
+          <span class="demo-icon" aria-hidden="true">i</span>
+          <span><strong>演示数据 · 非实时路线或医院信息</strong><br>下方医院和路线均为虚构示例，不代表真实院区、路况或接诊信息。</span>
+        </div>
+      </section>
+
+      <div class="planner-layout">
+        <section class="panel trip-panel" aria-labelledby="trip-heading">
+          <div class="panel-heading">
+            <div>
+              <p class="step-label">第 1 步 · 确认行程</p>
+              <h2 id="trip-heading">这次要去哪里？</h2>
+            </div>
+            <span class="small-tag">示例可编辑</span>
+          </div>
+
+          <form id="trip-form" autocomplete="off">
+            <label class="field">
+              <span>出发地</span>
+              <input id="origin" name="origin" type="text" value="示例市·云桥小区" required maxlength="80" aria-describedby="demo-caption">
+            </label>
+            <label class="field">
+              <span>医院 / 院区</span>
+              <input id="destination" name="destination" type="text" value="示例市中心医院（东院区）" required maxlength="100" aria-describedby="demo-caption">
+            </label>
+            <label class="field">
+              <span>预约时间</span>
+              <input id="appointment" name="appointment" type="datetime-local" value="2026-12-25T09:30" required>
+            </label>
+          </form>
+          <p id="demo-caption" class="field-note">示例地点为虚构内容。此页不会发送或保存输入信息，刷新后恢复示例。</p>
+        </section>
+
+        <section class="panel route-panel" aria-labelledby="route-heading">
+          <div class="panel-heading">
+            <div>
+              <p class="step-label">第 2 步 · 选择方式</p>
+              <h2 id="route-heading">怎么去？</h2>
+            </div>
+            <span class="small-tag">演示路线</span>
+          </div>
+
+          <div class="route-list" role="group" aria-label="选择出行方式">
+            <button class="route-card" type="button" data-mode="drive" data-minutes="35" aria-pressed="false">
+              <span class="route-icon" aria-hidden="true">↗</span>
+              <span class="route-copy"><strong>驾车</strong><small>演示耗时 · 非实时</small></span>
+              <span class="route-time"><strong>35</strong><small>分钟</small></span>
+            </button>
+            <button class="route-card is-selected" type="button" data-mode="transit" data-minutes="50" aria-pressed="true">
+              <span class="route-icon transit-icon" aria-hidden="true">▤</span>
+              <span class="route-copy"><strong>公交</strong><small>演示耗时 · 非实时</small></span>
+              <span class="route-time"><strong>50</strong><small>分钟</small></span>
+              <span class="selected-mark" aria-hidden="true">✓</span>
+            </button>
+            <button class="route-card" type="button" data-mode="walk" data-minutes="130" aria-pressed="false">
+              <span class="route-icon walk-icon" aria-hidden="true">⌁</span>
+              <span class="route-copy"><strong>步行</strong><small>演示耗时 · 非实时</small></span>
+              <span class="route-time"><strong>130</strong><small>分钟</small></span>
+            </button>
+          </div>
+          <p class="field-note route-note">目前使用固定虚构耗时。路线卡片用于演示选择和计算，不是地图导航。</p>
+        </section>
+
+        <section class="panel result-panel" aria-labelledby="result-heading">
+          <div class="panel-heading result-heading-row">
+            <div>
+              <p class="step-label">第 3 步 · 倒推出发</p>
+              <h2 id="result-heading">建议出发时间</h2>
+            </div>
+            <span class="result-badge">演示计算</span>
+          </div>
+
+          <div class="departure-result">
+            <span class="result-label">建议从 <span id="origin-summary">示例市·云桥小区</span> 出发</span>
+            <time id="departure-time" class="departure-time" datetime="2026-12-25T08:10">08:10</time>
+            <span id="departure-date" class="departure-date">2026年12月25日</span>
+          </div>
+
+          <div class="formula" aria-label="预约时间减去路线耗时和到院缓冲，等于建议出发时间">
+            <div class="formula-line">
+              <span class="formula-item"><small>预约时间</small><strong id="formula-appointment">09:30</strong></span>
+              <span class="minus" aria-hidden="true">−</span>
+              <span class="formula-item"><small id="formula-route-label">公交路程</small><strong id="formula-route">50 分钟</strong></span>
+              <span class="minus" aria-hidden="true">−</span>
+              <span class="formula-item"><small>到院缓冲</small><strong id="formula-buffer">30 分钟</strong></span>
+              <span class="equals" aria-hidden="true">=</span>
+              <span class="formula-item formula-answer"><small>建议出发</small><strong id="formula-departure">08:10</strong></span>
+            </div>
+            <p class="formula-caption">预约时间 − 路程耗时 − 到院缓冲 = 建议出发时间</p>
+          </div>
+
+          <div class="buffer-control">
+            <div class="buffer-label-row">
+              <label for="buffer">到院缓冲</label>
+              <output id="buffer-value" for="buffer">30 分钟</output>
+            </div>
+            <input id="buffer" type="range" min="0" max="90" step="5" value="30" aria-describedby="buffer-help">
+            <div class="range-scale" aria-hidden="true"><span>0 分钟</span><span>90 分钟</span></div>
+            <p id="buffer-help" class="field-note">缓冲由你决定。请按预约通知和个人情况核对到院要求。</p>
+          </div>
+          <p id="calculation-status" class="sr-only" role="status"></p>
+        </section>
+
+        <section class="panel checklist-panel" aria-labelledby="checklist-heading">
+          <div class="panel-heading">
+            <div>
+              <p class="step-label">第 4 步 · 出门前</p>
+              <h2 id="checklist-heading">就诊准备清单</h2>
+            </div>
+            <span id="check-count" class="small-tag">0 / 4 已核对</span>
+          </div>
+          <p class="field-note checklist-note">以下为通用提醒，请以医院预约通知和个人情况为准。</p>
+          <div class="checklist">
+            <label class="check-row"><input type="checkbox"><span class="check-box" aria-hidden="true"></span><span>身份证件</span></label>
+            <label class="check-row"><input type="checkbox"><span class="check-box" aria-hidden="true"></span><span>预约通知 / 就诊凭证</span></label>
+            <label class="check-row"><input type="checkbox"><span class="check-box" aria-hidden="true"></span><span>医保凭证（如适用）</span></label>
+            <label class="check-row"><input type="checkbox"><span class="check-box" aria-hidden="true"></span><span>已有检查资料或报告（如有）</span></label>
+          </div>
+          <p class="privacy-note"><span aria-hidden="true">⌑</span> 勾选和输入只保留在当前页面，不会保存。</p>
+        </section>
+      </div>
+
+      <details class="urgent-help">
+        <summary>
+          <span class="urgent-symbol" aria-hidden="true">!</span>
+          <span><strong>需要急救帮助？</strong><small>次要入口 · 由你主动选择</small></span>
+          <span class="summary-chevron" aria-hidden="true">⌄</span>
+        </summary>
+        <div class="urgent-content">
+          <p>如果遇到紧急情况，请联系当地急救服务。此处电话按中国大陆演示配置，实际使用前请核对所在地急救号码。</p>
+          <div class="urgent-actions">
+            <a class="call-button" href="tel:120"><span aria-hidden="true">☎</span> 拨打 120</a>
+            <a class="map-button" href="https://uri.amap.com/search?keyword=%E6%80%A5%E8%AF%8A%E5%8C%BB%E9%99%A2&amp;callnative=0" target="_blank" rel="noopener noreferrer">打开高德搜索“急诊医院” ↗</a>
+          </div>
+          <p class="urgent-caveat">地图结果只是地点候选，不能确认急诊入口、接诊能力或当前接诊状态。页面不会自动定位、拨号或分享位置。遇到急症时无需先使用本页面。</p>
+        </div>
+      </details>
+    </main>
+
+    <footer class="site-footer">
+      <span>看病出行管家 · MVP 演示</span>
+      <span>虚构数据，不构成医疗或急救建议</span>
+    </footer>
+  </body>
+</html>
