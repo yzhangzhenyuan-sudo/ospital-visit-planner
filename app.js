@@ -33,6 +33,9 @@
   const dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const shortDateFormatter = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "short" });
   const queryTimeFormatter = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const miniCanvas = $("#mini-3d-canvas");
+  const miniIsochroneToggle = $("#toggle-isochrone");
+  const miniScene = { yaw: 0, zoom: 1, dragging: false, lastX: 0, lastY: 0, showIsochrone: true, frame: 0 };
 
   function setDefaultAppointment() {
     const tomorrow = new Date();
@@ -261,7 +264,7 @@
       if (autoSelectExact) {
         const exact = result.hospitals.find(isHospitalMatch) || result.hospitals[0];
         if (!exact) {
-          setStatus(searchStatus, "高德结果中没有明确匹配“上海市同仁医院”的 POI。请重新搜索或从真实返回结果中选择医院。", "error");
+          setStatus(searchStatus, "高德结果中没有可确认的医院 POI。请重新搜索或从真实返回结果中选择医院。", "error");
           return result;
         }
         renderHospitalSelection({ ...exact, queriedAt: result.queriedAt });
@@ -374,7 +377,8 @@
     if (origin.id) params.set("originid", origin.id);
     if (destination.id) params.set("destinationid", destination.id);
     if (mode === "transit") {
-      params.set("city", destination.city || origin.city || "上海");
+      const city = destination.city || origin.city;
+      if (city) params.set("city", city);
       if (origin.citycode && destination.citycode && origin.citycode !== destination.citycode) params.set("cityd", destination.citycode);
     }
     return `/api/amap/route/${mode}?${params.toString()}`;
@@ -387,6 +391,7 @@
   function renderRoute(mode, data) {
     state.routes.set(mode, data);
     if (data.geojson) state.routes.get(mode).geojson = data.geojson;
+    drawMiniScene();
     const card = routeCard(mode);
     card.classList.remove("is-pending");
     card.querySelector(".route-minutes").textContent = String(data.minutes);
@@ -397,6 +402,57 @@
         : "距离未返回";
     card.querySelector(".route-data-label").textContent = data.source === "amap" ? "高德真实查询" : "演示数据 · 非实时";
     card.querySelector(".route-detail").textContent = data.summary || (data.source === "amap" ? "高德路径规划估算" : "虚构路线耗时，仅用于体验计算");
+  }
+
+  function sceneCoordinates() {
+    const route = state.routes.get(selectedRoute().dataset.mode)?.geojson?.geometry?.coordinates;
+    if (Array.isArray(route) && route.length >= 2) return route;
+    return [[121.385, 31.215], [121.395, 31.218], [121.407, 31.222], [121.419, 31.228]];
+  }
+
+  function drawMiniScene(timestamp = 0) {
+    if (!miniCanvas) return;
+    const context = miniCanvas.getContext("2d");
+    if (!context) return;
+    const bounds = miniCanvas.getBoundingClientRect();
+    const ratio = Math.max(1, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(bounds.width * ratio));
+    const height = Math.max(1, Math.round(bounds.height * ratio));
+    if (miniCanvas.width !== width || miniCanvas.height !== height) { miniCanvas.width = width; miniCanvas.height = height; }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const w = bounds.width, h = bounds.height;
+    context.clearRect(0, 0, w, h);
+    const gradient = context.createLinearGradient(0, 0, w, h);
+    gradient.addColorStop(0, "#f8fbf8"); gradient.addColorStop(1, "#d7e9df");
+    context.fillStyle = gradient; context.fillRect(0, 0, w, h);
+    context.save(); context.translate(w / 2, h * 0.56); context.rotate(miniScene.yaw * 0.18);
+    const points = sceneCoordinates();
+    const longs = points.map((p) => p[0]), lats = points.map((p) => p[1]);
+    const minLon = Math.min(...longs), maxLon = Math.max(...longs), minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const scale = Math.min((w * 0.68) / Math.max(maxLon - minLon, 0.001), (h * 0.58) / Math.max(maxLat - minLat, 0.001)) * miniScene.zoom;
+    const project = ([lon, lat]) => [(lon - (minLon + maxLon) / 2) * scale, -(lat - (minLat + maxLat) / 2) * scale * 0.72];
+    context.strokeStyle = "rgba(104, 155, 132, .16)"; context.lineWidth = 1;
+    for (let i = -5; i <= 5; i += 1) { context.beginPath(); context.moveTo(-w, i * 18); context.lineTo(w, i * 18); context.stroke(); context.beginPath(); context.moveTo(i * 34, -h); context.lineTo(i * 34, h); context.stroke(); }
+    if (miniScene.showIsochrone) { const radius = 30 * miniScene.zoom; context.fillStyle = "rgba(91, 190, 157, .16)"; context.strokeStyle = "rgba(45, 152, 119, .55)"; context.beginPath(); context.ellipse(0, 0, radius * 1.65, radius, 0, 0, Math.PI * 2); context.fill(); context.stroke(); }
+    const projected = points.map(project);
+    context.beginPath(); projected.forEach(([x,y], i) => i ? context.lineTo(x,y) : context.moveTo(x,y)); context.strokeStyle = "#2e9c7d"; context.lineWidth = 4; context.lineCap = "round"; context.shadowColor = "rgba(46,156,125,.4)"; context.shadowBlur = 12; context.stroke(); context.shadowBlur = 0;
+    const marker = (point, color, label, symbol) => { const [x,y] = project(point); context.fillStyle = "rgba(255,255,255,.9)"; context.fillRect(x-18,y-26,36,24); context.fillStyle = color; context.font = "bold 16px system-ui"; context.textAlign = "center"; context.fillText(symbol,x,y-8); context.fillStyle = "#31554a"; context.font = "11px system-ui"; context.fillText(label,x,y+14); };
+    marker(points[0], "#d78d4a", "出发地", "⌂"); marker(points[points.length - 1], "#16866a", "医院", "✚");
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) { const t = (timestamp % 5000) / 5000 * (projected.length - 1); const index = Math.min(projected.length - 2, Math.floor(t)); const ratio = t - index; const x = projected[index][0] + (projected[index+1][0] - projected[index][0]) * ratio; const y = projected[index][1] + (projected[index+1][1] - projected[index][1]) * ratio; context.fillStyle = "#164d40"; context.beginPath(); context.arc(x,y,7,0,Math.PI*2); context.fill(); context.fillStyle = "#fff"; context.beginPath(); context.arc(x,y,3,0,Math.PI*2); context.fill(); }
+    context.restore();
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) miniScene.frame = requestAnimationFrame(drawMiniScene);
+  }
+
+  function setupMiniScene() {
+    if (!miniCanvas) return;
+    const container = miniCanvas.closest(".mini-3d");
+    const redraw = () => { cancelAnimationFrame(miniScene.frame); drawMiniScene(performance.now()); };
+    miniCanvas.addEventListener("pointerdown", (event) => { miniScene.dragging = true; miniScene.lastX = event.clientX; miniScene.lastY = event.clientY; miniCanvas.setPointerCapture(event.pointerId); });
+    miniCanvas.addEventListener("pointermove", (event) => { if (!miniScene.dragging) return; miniScene.yaw += (event.clientX - miniScene.lastX) / 120; miniScene.lastX = event.clientX; miniScene.lastY = event.clientY; redraw(); });
+    miniCanvas.addEventListener("pointerup", () => { miniScene.dragging = false; });
+    miniCanvas.addEventListener("wheel", (event) => { event.preventDefault(); miniScene.zoom = Math.max(.7, Math.min(2.2, miniScene.zoom - event.deltaY * .001)); redraw(); }, { passive: false });
+    miniIsochroneToggle?.addEventListener("click", () => { miniScene.showIsochrone = !miniScene.showIsochrone; miniIsochroneToggle.setAttribute("aria-pressed", String(miniScene.showIsochrone)); miniIsochroneToggle.textContent = miniScene.showIsochrone ? "隐藏等时圈" : "显示等时圈"; redraw(); });
+    new ResizeObserver(redraw).observe(container); redraw();
   }
 
   function updatePlanSource() {
@@ -593,6 +649,7 @@
       });
       calculateDeparture();
       updateNavigation();
+      drawMiniScene();
     });
   });
   checklistInputs.forEach((input) => input.addEventListener("change", updateChecklist));
@@ -601,6 +658,7 @@
   updateOriginDisplay();
   refreshAppointmentDisplay();
   updateChecklist();
+  setupMiniScene();
   checkService();
 })();
 

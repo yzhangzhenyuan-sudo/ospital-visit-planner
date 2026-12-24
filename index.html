@@ -21,7 +21,11 @@
       <span class="header-version">MVP / 出行辅助</span>
     </header>
 
-    <div id="mini-3d" class="mini-3d" aria-label="3D微缩沙盘"><div class="scene-building home">⌂</div><div class="scene-building hospital">✚</div><div class="scene-route"></div><span>配置高德 JS API Key 可切换真实城市 3D 实景</span></div>
+    <section id="mini-3d" class="mini-3d" aria-labelledby="mini-3d-title">
+      <canvas id="mini-3d-canvas" role="img" aria-label="可拖拽旋转、可缩放的就医路线微缩沙盘"></canvas>
+      <div class="mini-3d-overlay"><strong id="mini-3d-title">就医路线微缩沙盘</strong><span id="mini-3d-status">演示路线 · 可拖拽旋转，滚轮缩放</span></div>
+      <div class="mini-3d-actions"><button id="toggle-isochrone" type="button" aria-pressed="true">隐藏等时圈</button><span>配置高德 JS API Key 可切换真实城市 3D 实景</span></div>
+    </section>
     <main id="main">
       <section class="hero" aria-labelledby="page-title">
         <div class="hero-copy">

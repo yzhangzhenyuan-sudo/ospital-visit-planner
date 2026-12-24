@@ -333,7 +333,8 @@ async function route(mode, url) {
   else if (mode === "walking") endpoint = "/v3/direction/walking";
   else if (mode === "transit") {
     endpoint = "/v3/direction/transit/integrated";
-    parameters = { ...common, city: safeText(url.searchParams.get("city"), 40) || "上海" };
+    const city = safeText(url.searchParams.get("city"), 40);
+    parameters = city ? { ...common, city } : common;
     const cityd = safeText(url.searchParams.get("cityd"), 12);
     if (cityd) parameters.cityd = cityd;
   } else throw new ApiError("route_mode_invalid", 404);

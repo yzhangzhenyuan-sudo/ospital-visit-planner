@@ -74,14 +74,14 @@ node --env-file=.env server.js
 - `GET /api/amap/place/geocode?address=...` 解析手动输入的出发地。
 - `GET /api/amap/place/geocode?coordinates=经度,纬度&coordsys=gps` 转换本次授权得到的 GPS 坐标并逆地理编码。
 - `GET /api/amap/route/driving?origin=经度,纬度&destination=经度,纬度` 查询驾车路线。
-- `GET /api/amap/route/transit?origin=经度,纬度&destination=经度,纬度&city=上海` 查询公交换乘。
+- `GET /api/amap/route/transit?origin=经度,纬度&destination=经度,纬度&city=城市名` 查询公交换乘，城市参数可由高德自动识别。
 - `GET /api/amap/route/walking?origin=经度,纬度&destination=经度,纬度` 查询步行路线。
 - `GET /api/amap/isochrone?origin=经度,纬度&mode=driving&minutes=15|30|45` 返回等时圈 GeoJSON Polygon。
 - `GET /api/amap/personal-map?origin=经度,纬度&destination=经度,纬度&mode=driving|transit|walking` 生成个人地图导航链接及行程元数据。
 
 代理按高德文档读取 POI 的 `id`、`name`、`address`、`location` 等字段。驾车和步行读取第一条路径的 `duration` 秒、`distance` 米。公交读取第一条换乘方案的 `duration`，并在接口返回时展示步行距离或线路摘要。分钟数按秒数向上取整。耗时是路径规划估算，不保证实际到达时间。
 
-院区与 POI 必须由使用者核对。医院 POI 不证明急诊入口、当前接诊能力或预约有效性。未配置高德 JS API Key 时使用可交互的轻量 3D 微缩沙盘。配置后可接入真实城市 3D 实景。页面显示真实 POI 与路线摘要，并提供用户主动点击的高德导航链接。
+院区与 POI 必须由使用者核对。医院 POI 不证明急诊入口、当前接诊能力或预约有效性。未配置高德 JS API Key 时使用可交互的轻量 3D 微缩沙盘。配置后可接入真实城市 3D 实景。无 Key 模式支持拖拽旋转、滚轮缩放、路线高亮、等时圈开关和演示载具巡航。页面显示真实 POI 与路线摘要，并提供用户主动点击的高德导航链接。
 
 定位说明：只有点击“使用当前位置”或“搜索附近医院”后才调用一次浏览器定位。拒绝、超时或浏览器不支持时可以手动输入。定位不会持续监听、自动选医院、写入浏览器存储或应用日志。点击“打开高德导航”后，起点和所选医院位置会交给高德。
 
