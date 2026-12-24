@@ -254,6 +254,73 @@ function transitSummary(item) {
 function calculateDepartureMinutes(appointment, routeMinutes, bufferMinutes) { return new Date(new Date(appointment).getTime() - (routeMinutes + bufferMinutes) * 60000); }
 function demoGeoJson(mode) { return { type: "Feature", geometry: { type: "LineString", coordinates: [[121.38,31.21],[121.40,31.22],[121.42,31.23]] }, properties: { mode } }; }
 
+const supportedTravelModes = new Set(["driving", "transit", "walking"]);
+const supportedIsochroneMinutes = new Set([15, 30, 45]);
+
+function readTravelMode(url, name = "mode") {
+  const mode = safeText(url.searchParams.get(name), 16).toLowerCase();
+  if (!supportedTravelModes.has(mode)) throw new ApiError("invalid_travel_mode", 400);
+  return mode;
+}
+
+function readIsochroneRequest(url) {
+  const coordinates = url.searchParams.get("origin") || url.searchParams.get("coordinates");
+  if (!coordinates) throw new ApiError("missing_origin", 400);
+  const origin = parseAmapCoordinate(coordinates);
+  const minutesValue = Number(url.searchParams.get("minutes"));
+  if (!Number.isInteger(minutesValue) || !supportedIsochroneMinutes.has(minutesValue)) {
+    throw new ApiError("invalid_isochrone_minutes", 400);
+  }
+  return { origin, minutes: minutesValue, mode: readTravelMode(url) };
+}
+
+function demoIsochrone(request) {
+  const [longitude, latitude] = request.origin.split(",").map(Number);
+  const radius = request.minutes * 0.00035;
+  const coordinates = [
+    [longitude - radius, latitude],
+    [longitude - radius * 0.7, latitude + radius * 0.75],
+    [longitude, latitude + radius],
+    [longitude + radius * 0.8, latitude + radius * 0.7],
+    [longitude + radius, latitude],
+    [longitude + radius * 0.75, latitude - radius * 0.7],
+    [longitude, latitude - radius],
+    [longitude - radius * 0.75, latitude - radius * 0.7],
+    [longitude - radius, latitude]
+  ];
+  return {
+    type: "Feature",
+    geometry: { type: "Polygon", coordinates: [coordinates] },
+    properties: { minutes: request.minutes, mode: request.mode, source: "demo", origin: request.origin }
+  };
+}
+
+function personalMapRequest(url) {
+  const origin = parseAmapCoordinate(requiredParam(url, "origin", 48));
+  const destination = parseAmapCoordinate(requiredParam(url, "destination", 48));
+  const mode = readTravelMode(url);
+  const fromLabel = safeText(url.searchParams.get("fromLabel"), 120) || "出发地";
+  const toLabel = safeText(url.searchParams.get("toLabel"), 120) || "医院";
+  const departureAt = safeText(url.searchParams.get("departureAt"), 40);
+  const checklist = safeText(url.searchParams.get("checklist"), 240);
+  const uriMode = mode === "driving" ? "car" : mode === "transit" ? "bus" : "walk";
+  const params = new URLSearchParams({
+    from: `${origin},${fromLabel}`,
+    to: `${destination},${toLabel}`,
+    mode: uriMode,
+    callnative: "1"
+  });
+  return {
+    url: `https://uri.amap.com/navigation?${params.toString()}`,
+    source: "demo",
+    mode,
+    origin,
+    destination,
+    departureAt: departureAt || null,
+    checklist: checklist ? checklist.split(",").map((item) => safeText(item, 40)).filter(Boolean).slice(0, 12) : []
+  };
+}
+
 async function route(mode, url) {
   const origin = queryCoordinate(url, "origin");
   const destination = queryCoordinate(url, "destination");
@@ -304,12 +371,16 @@ function safeError(error) {
       key_missing: "未配置高德 Web 服务 Key。医院搜索和真实路线不可用，演示数据仍可使用。",
       invalid_coordinates: "地点坐标无效。请重新搜索医院或使用手动出发地。",
       invalid_coordinate_system: "定位坐标格式无效。请重新获取位置或手动输入出发地。",
-      address_not_found: "高德没有找到可规划的出发地。请补充上海市长宁区内的街道或地标。",
+      address_not_found: "高德没有找到可规划的出发地。请补充更完整的街道、城市或地标。",
       search_scope_invalid: "医院搜索范围暂不可用，请重新搜索。",
       route_not_found: "高德没有返回这类路线。对应卡片会使用明确标记的演示耗时。",
       route_invalid: "高德路线数据格式不完整。对应卡片会使用明确标记的演示耗时。",
       amap_key_or_quota: "高德服务拒绝了请求。请核对 Web 服务 Key、服务权限或账户配额。",
-      amap_unavailable: "暂时无法连接高德服务。请稍后重试，演示数据仍可使用。"
+      amap_unavailable: "暂时无法连接高德服务。请稍后重试，演示数据仍可使用。",
+      invalid_travel_mode: "出行方式无效，请选择驾车、公交或步行。",
+      invalid_isochrone_minutes: "等时圈时长仅支持 15、30 或 45 分钟。",
+      missing_origin: "缺少等时圈起点坐标。",
+      missing_destination: "缺少导航目标坐标。"
     };
     return { status: error.status, message: messages[error.code] || "高德服务暂不可用。对应路线会标记为演示数据。" };
   }
@@ -354,8 +425,8 @@ async function handleApi(request, response, url) {
     else if (pathname === "/api/amap/route/driving") result = await route("driving", url);
     else if (pathname === "/api/amap/route/transit") result = await route("transit", url);
     else if (pathname === "/api/amap/route/walking") result = await route("walking", url);
-    else if (pathname === "/api/amap/isochrone") result = { type: "Feature", geometry: { type: "Polygon", coordinates: [[[121.38,31.21],[121.43,31.21],[121.43,31.25],[121.38,31.25],[121.38,31.21]]] }, properties: { minutes: Number(url.searchParams.get("minutes")) || 15, mode: url.searchParams.get("mode") || "driving", source: "demo" } };
-    else if (pathname === "/api/amap/personal-map") result = { url: `https://uri.amap.com/navigation?${new URLSearchParams({ callnative: "1", mode: "car" })}`, source: "demo" };
+    else if (pathname === "/api/amap/isochrone") result = demoIsochrone(readIsochroneRequest(url));
+    else if (pathname === "/api/amap/personal-map") result = personalMapRequest(url);
     else {
       sendJson(response, 404, { message: "接口不存在。" });
       return;
@@ -419,5 +490,5 @@ if (require.main === module) server.listen(port, host, () => {
   console.log(`高德 Web 服务 Key：${key ? "已配置" : "未配置，使用演示数据"}`);
 });
 
-module.exports = { calculateDepartureMinutes, demoGeoJson };
+module.exports = { calculateDepartureMinutes, demoGeoJson, readIsochroneRequest, demoIsochrone, personalMapRequest };
 

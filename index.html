@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#eef2ef">
     <meta name="description" content="把医院预约、路线耗时和到院缓冲整理成一份出发计划。">
-    <title>看病出行管家 · 上海长宁区</title>
+    <title>看病出行管家 · 医疗出行计划</title>
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
   </head>
@@ -17,7 +17,7 @@
         </span>
         <span>看病出行管家</span>
       </a>
-      <div class="header-context"><span class="header-dot" aria-hidden="true"></span>上海长宁区 · 就医出行计划</div>
+      <div class="header-context"><span class="header-dot" aria-hidden="true"></span>全国医院 · 就医出行计划</div>
       <span class="header-version">MVP / 出行辅助</span>
     </header>
 
@@ -64,7 +64,7 @@
                 </div>
                 <button id="search-hospitals" class="search-button" type="button"><span class="search-button-label">搜索医院</span><span class="button-spinner" aria-hidden="true"></span></button>
               </div>
-              <p id="hospital-help" class="field-help">搜索范围为上海市长宁区。医院名称、地址和坐标以高德 POI 返回为准。</p>
+              <p id="hospital-help" class="field-help">支持全国医院搜索。医院名称、地址和坐标以高德 POI 返回为准。</p>
               <div id="search-status" class="inline-status" role="status" aria-live="polite">输入医院名称后搜索并确认院区。</div>
               <div id="search-results" class="search-results" aria-label="医院搜索结果" hidden></div>
               <section id="selected-hospital" class="selected-hospital" aria-live="polite" hidden>
@@ -147,7 +147,7 @@
               <div class="route-connector"><span>出行路线摘要 · 非地图底图</span></div>
               <div class="route-endpoint"><span class="endpoint-dot destination-dot" aria-hidden="true"></span><div><span class="endpoint-label">前往医院</span><strong id="route-destination-name">等待确认医院</strong><small id="route-destination-detail">地址以高德 POI 为准</small></div></div>
             </div>
-            <div class="map-key-note"><span class="map-glyph" aria-hidden="true">◎</span><span>地图底图未接入。未配置高德 JS API Key，本页展示 POI 和路线摘要，可点击导航查看地图。</span></div>
+            <div class="map-key-note"><span class="map-glyph" aria-hidden="true">◎</span><span>当前使用轻量 3D 微缩沙盘。配置高德 JS API Key 后可切换真实城市 3D 实景。</span></div>
 
             <div class="route-list" role="group" aria-label="选择出行方式">
               <button class="route-card is-selected" type="button" data-mode="transit" aria-pressed="true">
@@ -188,7 +188,7 @@
       </details>
     </main>
 
-    <footer class="site-footer"><span>看病出行管家 <i>·</i> 上海长宁区案例</span><span>不提供诊断、用药建议或急救调度</span></footer>
+    <footer class="site-footer"><span>看病出行管家 <i>·</i> 全国通用演示</span><span>不提供诊断、用药建议或急救调度</span></footer>
   </body>
 </html>
 

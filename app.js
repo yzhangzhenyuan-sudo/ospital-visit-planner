@@ -340,9 +340,17 @@
         locationButton.disabled = false;
       }
     }
-    const coordinates = `${currentLocation.longitude},${currentLocation.latitude}`;
+    const gpsCoordinates = `${currentLocation.longitude},${currentLocation.latitude}`;
+    let gcjCoordinates = gpsCoordinates;
+    try {
+      const converted = await requestJson(`/api/amap/place/geocode?${new URLSearchParams({ coordinates: gpsCoordinates, coordsys: "gps" })}`);
+      if (converted.location) gcjCoordinates = converted.location;
+    } catch (error) {
+      setStatus(searchStatus, `坐标转换未完成，无法安全搜索附近医院。${error.message}`, "error");
+      return;
+    }
     hospitalQuery.value = "医院";
-    await searchHospitals({ nearbyLocation: coordinates });
+    await searchHospitals({ nearbyLocation: gcjCoordinates });
   }
 
   async function resolveOrigin() {
@@ -377,8 +385,8 @@
   }
 
   function renderRoute(mode, data) {
-    if (data.geojson) { const current=state.routes.get(mode); if (current) current.geojson=data.geojson; }
     state.routes.set(mode, data);
+    if (data.geojson) state.routes.get(mode).geojson = data.geojson;
     const card = routeCard(mode);
     card.classList.remove("is-pending");
     card.querySelector(".route-minutes").textContent = String(data.minutes);
