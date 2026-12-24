@@ -44,6 +44,20 @@
               <span>出发地</span>
               <input id="origin" name="origin" type="text" value="示例市·云桥小区" required maxlength="80" aria-describedby="demo-caption">
             </label>
+            <div class="location-actions" aria-label="位置辅助功能">
+              <button id="use-location" class="secondary-button" type="button" disabled>使用当前位置</button>
+              <button id="nearby-hospitals" class="secondary-button" type="button" disabled>搜索附近医院</button>
+            </div>
+            <p class="field-note location-disclosure">只有在你点击位置按钮后才请求一次定位。定位仅用于本次向高德查询，发送至本机代理后转发给高德，不写入日志或长期保存。Key 未配置时请手动填写出发地和医院。</p>
+            <p id="service-status" class="service-status" role="status">正在检查本机路线服务…</p>
+            <section id="nearby-results" class="nearby-results" aria-labelledby="nearby-heading" hidden>
+              <div class="nearby-heading-row">
+                <h3 id="nearby-heading">附近医院候选</h3>
+                <span id="nearby-meta" class="field-note"></span>
+              </div>
+              <p class="field-note">请自行确认医院和院区。POI 名称与距离不能确认急诊入口或接诊能力。</p>
+              <div id="nearby-list" class="nearby-list" role="group" aria-label="选择医院候选"></div>
+            </section>
             <label class="field">
               <span>医院 / 院区</span>
               <input id="destination" name="destination" type="text" value="示例市中心医院（东院区）" required maxlength="100" aria-describedby="demo-caption">
@@ -83,7 +97,15 @@
               <span class="route-time"><strong>130</strong><small>分钟</small></span>
             </button>
           </div>
-          <p class="field-note route-note">目前使用固定虚构耗时。路线卡片用于演示选择和计算，不是地图导航。</p>
+          <p id="route-source-note" class="field-note route-note">目前使用固定虚构耗时。路线卡片用于演示选择和计算，不是地图导航。</p>
+          <div class="route-actions">
+            <button id="query-routes" class="primary-button" type="button" disabled>查询高德路线</button>
+            <p class="field-note">点击后会将出发地和医院信息经本机代理发送给高德，查询时间与来源会显示在此处。</p>
+          </div>
+          <div id="navigation-action" class="navigation-action" hidden>
+            <a id="amap-navigation" class="navigation-button" href="#" target="_blank" rel="noopener noreferrer">在高德地图中继续导航 ↗</a>
+            <p class="field-note">点击后会把起点和已选终点交给高德。手机端会尝试打开高德地图，能否调起取决于设备和浏览器。</p>
+          </div>
         </section>
 
         <section class="panel result-panel" aria-labelledby="result-heading">
@@ -99,6 +121,7 @@
             <span class="result-label">建议从 <span id="origin-summary">示例市·云桥小区</span> 出发</span>
             <time id="departure-time" class="departure-time" datetime="2026-12-25T08:10">08:10</time>
             <span id="departure-date" class="departure-date">2026年12月25日</span>
+            <span id="destination-summary" class="departure-destination">前往示例市中心医院（东院区）</span>
           </div>
 
           <div class="formula" aria-label="预约时间减去路线耗时和到院缓冲，等于建议出发时间">
@@ -155,7 +178,7 @@
           <p>如果遇到紧急情况，请联系当地急救服务。此处电话按中国大陆演示配置，实际使用前请核对所在地急救号码。</p>
           <div class="urgent-actions">
             <a class="call-button" href="tel:120"><span aria-hidden="true">☎</span> 拨打 120</a>
-            <a class="map-button" href="https://uri.amap.com/search?keyword=%E6%80%A5%E8%AF%8A%E5%8C%BB%E9%99%A2&amp;callnative=0" target="_blank" rel="noopener noreferrer">打开高德搜索“急诊医院” ↗</a>
+            <a class="map-button" href="https://uri.amap.com/search?keyword=%E6%80%A5%E8%AF%8A%E5%8C%BB%E9%99%A2&amp;callnative=1" target="_blank" rel="noopener noreferrer">打开高德搜索“急诊医院” ↗</a>
           </div>
           <p class="urgent-caveat">地图结果只是地点候选，不能确认急诊入口、接诊能力或当前接诊状态。页面不会自动定位、拨号或分享位置。遇到急症时无需先使用本页面。</p>
         </div>
