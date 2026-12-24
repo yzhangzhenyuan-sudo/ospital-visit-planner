@@ -129,3 +129,9 @@ node --env-file=.env server.js
 - `run-local.ps1` Windows PowerShell 启动脚本。
 - `.env.example` 本机 Key 配置说明，不含 Key。
 - `research/` 需求、竞品、急诊边界、来源与验证计划。
+
+## 本地运行与地图 Key
+
+Node.js 20.6+ 可运行 `npm start`，测试使用 `npm test`。复制 `.env.example` 为 `.env`，填写服务端 `AMAP_WEB_KEY`。浏览器 JS 实景模式可选填写 `AMAP_JS_KEY` 与 `AMAP_JS_SECURITY_CODE`，Key 只由服务端读取并通过受控状态接口告知是否可用，未配置时自动使用浅色 3D 微缩沙盘和演示路线。建议将真实位置与预约信息仅用于当前页面，不写入磁盘。
+
+当前分支为 `feat/3d-amap-upgrade`。合并时执行 `git checkout main; git merge feat/3d-amap-upgrade`，配置远端权限后再执行 `git push origin feat/3d-amap-upgrade`。
