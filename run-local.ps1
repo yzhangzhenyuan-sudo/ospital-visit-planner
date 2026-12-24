@@ -10,15 +10,11 @@ if (-not (Test-Path -LiteralPath $environmentFile)) {
   exit 1
 }
 
-Push-Location $repositoryRoot
-try {
-  Write-Host "启动看病出行管家 http://127.0.0.1:8000"
-  Write-Host "按 Ctrl+C 停止服务。不会打印 AMAP_WEB_KEY。"
-  & node --env-file=.env server.js
-  if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
-  }
-}
-finally {
-  Pop-Location
-}
+$previousLocation = Get-Location
+Set-Location -LiteralPath $repositoryRoot
+Write-Host "启动看病出行管家 http://127.0.0.1:8000"
+Write-Host "按 Ctrl+C 停止服务。不会打印 AMAP_WEB_KEY。"
+& node --env-file=.env server.js
+$nodeExitCode = $LASTEXITCODE
+Set-Location -LiteralPath $previousLocation
+exit $nodeExitCode
