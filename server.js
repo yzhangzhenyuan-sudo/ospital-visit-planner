@@ -6,10 +6,9 @@ const host = "127.0.0.1";
 const port = Number(process.env.PORT || 8000);
 const root = path.resolve(__dirname);
 const key = process.env.AMAP_WEB_KEY?.trim() || "";
-const bodyLimit = 8 * 1024;
 const upstreamLimit = 1024 * 1024;
 const requestTimeoutMs = 8_000;
-const allowedModes = ["driving", "transit", "walking"];
+const changningAdcode = "310105";
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -35,7 +34,8 @@ function sendJson(response, status, body) {
   response.writeHead(status, {
     "Cache-Control": "no-store",
     "Content-Type": "application/json; charset=utf-8",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer"
   });
   response.end(JSON.stringify(body));
 }
@@ -43,7 +43,6 @@ function sendJson(response, status, body) {
 function isAllowedBrowserOrigin(request) {
   const origin = request.headers.origin;
   if (!origin) return true;
-
   try {
     const parsed = new URL(origin);
     return parsed.protocol === "http:"
@@ -54,32 +53,15 @@ function isAllowedBrowserOrigin(request) {
   }
 }
 
-async function readJsonBody(request) {
-  const contentLength = Number(request.headers["content-length"] || 0);
-  if (contentLength > bodyLimit) throw new ApiError("request_too_large", 413);
-
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > bodyLimit) throw new ApiError("request_too_large", 413);
-    chunks.push(chunk);
-  }
-
-  try {
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      throw new Error("invalid_body");
-    }
-    return body;
-  } catch {
-    throw new ApiError("invalid_json", 400);
-  }
-}
-
 function safeText(value, maxLength = 120) {
   if (typeof value !== "string") return "";
   return value.trim().slice(0, maxLength);
+}
+
+function requiredParam(url, name, maxLength = 120) {
+  const value = safeText(url.searchParams.get(name), maxLength);
+  if (value.length < 1) throw new ApiError(`missing_${name}`, 400);
+  return value;
 }
 
 function coordinatePair(longitude, latitude) {
@@ -98,10 +80,8 @@ function parseAmapCoordinate(value) {
   return coordinatePair(match[1], match[2]);
 }
 
-function addressInput(value, name) {
-  const address = safeText(value, 120);
-  if (address.length < 2) throw new ApiError(`invalid_${name}`, 400);
-  return address;
+function queryCoordinate(url, name) {
+  return parseAmapCoordinate(requiredParam(url, name, 48));
 }
 
 async function readLimitedBody(response) {
@@ -110,12 +90,11 @@ async function readLimitedBody(response) {
     await response.body?.cancel();
     throw new ApiError("amap_response_too_large");
   }
-
   if (!response.body) throw new ApiError("amap_empty_response");
+
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
-
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -130,18 +109,14 @@ async function readLimitedBody(response) {
   } finally {
     reader.releaseLock();
   }
-
   return Buffer.concat(chunks).toString("utf8");
 }
 
 async function amapGet(endpoint, parameters) {
   if (!key) throw new ApiError("key_missing", 503);
-
   const url = new URL(`https://restapi.amap.com${endpoint}`);
   for (const [name, value] of Object.entries(parameters)) {
-    if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(name, String(value));
-    }
+    if (value !== undefined && value !== null && value !== "") url.searchParams.set(name, String(value));
   }
   url.searchParams.set("output", "JSON");
   url.searchParams.set("key", key);
@@ -161,163 +136,179 @@ async function amapGet(endpoint, parameters) {
     if (error instanceof ApiError) throw error;
     throw new ApiError("amap_invalid_response", 502);
   }
-
-  if (result.status !== "1") throw new ApiError("amap_unavailable", 502);
+  if (result.status !== "1") {
+    const code = safeText(result.infocode, 32);
+    if (["10001", "10002", "10003", "10007", "10008", "10044"].includes(code)) throw new ApiError("amap_key_or_quota", 502);
+    throw new ApiError("amap_rejected", 502);
+  }
   return result;
 }
 
-async function convertGpsLocation(coordinates) {
-  const gps = coordinatePair(coordinates.longitude, coordinates.latitude);
-  const result = await amapGet("/v3/assistant/coordinate/convert", {
-    locations: gps,
-    coordsys: "gps"
-  });
-  return parseAmapCoordinate(result.locations);
-}
-
-async function geocode(address) {
-  const result = await amapGet("/v3/geocode/geo", { address });
-  const first = result.geocodes?.[0];
-  if (!first?.location) throw new ApiError("address_not_found", 422);
-  return {
-    location: parseAmapCoordinate(first.location),
-    city: safeText(first.city, 50),
-    citycode: safeText(first.citycode, 12),
-    adcode: safeText(first.adcode, 12),
-    formattedAddress: safeText(first.formatted_address, 160)
-  };
-}
-
-async function reverseGeocode(location) {
-  const result = await amapGet("/v3/geocode/regeo", {
-    location,
-    extensions: "base"
-  });
-  const component = result.regeocode?.addressComponent || {};
-  return {
-    city: safeText(component.city, 50),
-    citycode: safeText(component.citycode, 12),
-    adcode: safeText(component.adcode, 12)
-  };
-}
-
-async function resolveOrigin(body) {
-  if (body.origin?.type === "gps") {
-    const location = await convertGpsLocation(body.origin.coordinates || {});
-    const address = await reverseGeocode(location);
-    return { ...address, location };
+function normalizeHospital(poi) {
+  let location;
+  try {
+    location = parseAmapCoordinate(poi.location);
+  } catch {
+    return null;
   }
-  return geocode(addressInput(body.origin?.address, "origin"));
+  const id = safeText(poi.id, 64);
+  const name = safeText(poi.name, 120);
+  if (!id || !name) return null;
+  return {
+    id,
+    name,
+    address: safeText(poi.address, 180),
+    location,
+    type: safeText(poi.type, 120),
+    typecode: safeText(poi.typecode, 16),
+    city: safeText(poi.cityname || poi.pname, 40),
+    citycode: safeText(poi.citycode, 12),
+    adcode: safeText(poi.adcode, 12),
+    area: safeText(poi.adname, 40),
+    entranceLocation: safeText(poi.entr_location, 48)
+  };
 }
 
-async function resolveDestination(body) {
-  if (body.destination?.type === "poi") {
-    const name = addressInput(body.destination.name, "destination");
-    const poiId = safeText(body.destination.id, 64);
-    if (!poiId) throw new ApiError("invalid_destination", 400);
+async function searchHospitals(url) {
+  const keywords = requiredParam(url, "keywords", 80);
+  const nearbyLocation = url.searchParams.get("location");
+  let endpoint;
+  let parameters;
+  if (nearbyLocation) {
+    endpoint = "/v3/place/around";
+    parameters = {
+      keywords,
+      location: parseAmapCoordinate(nearbyLocation),
+      radius: "5000",
+      sortrule: "distance",
+      offset: "20",
+      page: "1",
+      extensions: "all"
+    };
+  } else {
+    endpoint = "/v3/place/text";
+    const city = safeText(url.searchParams.get("city"), 12) || changningAdcode;
+    const citylimit = safeText(url.searchParams.get("citylimit"), 5) === "true";
+    if (city !== changningAdcode || !citylimit) throw new ApiError("search_scope_invalid", 400);
+    parameters = { keywords, city, citylimit: "true", offset: "20", page: "1", extensions: "all" };
+  }
+  const result = await amapGet(endpoint, parameters);
+  const hospitals = (Array.isArray(result.pois) ? result.pois : []).map(normalizeHospital).filter(Boolean).slice(0, 20);
+  return { hospitals, queriedAt: new Date().toISOString(), source: "高德 Web 服务 POI 搜索" };
+}
+
+async function geocodeOrigin(url) {
+  const coordinates = url.searchParams.get("coordinates");
+  if (coordinates) {
+    if (safeText(url.searchParams.get("coordsys"), 8) !== "gps") throw new ApiError("invalid_coordinate_system", 400);
+    const gps = parseAmapCoordinate(coordinates);
+    const converted = await amapGet("/v3/assistant/coordinate/convert", { locations: gps, coordsys: "gps" });
+    const location = parseAmapCoordinate(converted.locations);
+    const reversed = await amapGet("/v3/geocode/regeo", { location, extensions: "base" });
+    const address = reversed.regeocode || {};
+    const component = address.addressComponent || {};
     return {
-      location: parseAmapCoordinate(body.destination.location),
-      city: safeText(body.destination.city, 50),
-      citycode: safeText(body.destination.citycode, 12),
-      id: poiId,
-      name
+      location,
+      formattedAddress: safeText(address.formatted_address, 180),
+      city: safeText(component.city || component.province, 40),
+      citycode: safeText(component.citycode, 12),
+      adcode: safeText(component.adcode, 12),
+      queriedAt: new Date().toISOString()
     };
   }
-  return geocode(addressInput(body.destination?.address, "destination"));
+
+  const address = requiredParam(url, "address", 120);
+  if (address.length < 2) throw new ApiError("invalid_address", 400);
+  const result = await amapGet("/v3/geocode/geo", { address, city: changningAdcode, citylimit: "true" });
+  const geocode = result.geocodes?.[0];
+  if (!geocode?.location) throw new ApiError("address_not_found", 422);
+  return {
+    location: parseAmapCoordinate(geocode.location),
+    formattedAddress: safeText(geocode.formatted_address, 180),
+    city: safeText(geocode.city || geocode.province, 40),
+    citycode: safeText(geocode.citycode, 12),
+    adcode: safeText(geocode.adcode, 12),
+    queriedAt: new Date().toISOString()
+  };
 }
 
-function parseRoute(mode, result) {
-  const route = result.route || {};
-  const item = mode === "transit" ? route.transits?.[0] : route.paths?.[0];
-  if (!item) throw new ApiError("amap_route_not_found", 422);
-
-  const durationSeconds = Number(item.duration);
-  const distanceMeters = Number(item.distance);
-  if (!Number.isFinite(durationSeconds) || durationSeconds < 0 || !Number.isFinite(distanceMeters) || distanceMeters < 0) {
-    throw new ApiError("amap_invalid_route", 502);
+function transitSummary(item) {
+  const segments = Array.isArray(item.segments) ? item.segments : [];
+  const details = [];
+  for (const segment of segments) {
+    const walkMeters = Number(segment.walking?.distance);
+    if (Number.isFinite(walkMeters) && walkMeters > 0) details.push(`步行 ${walkMeters >= 1000 ? `${(walkMeters / 1000).toFixed(1)} 公里` : `${Math.round(walkMeters)} 米`}`);
+    const lines = Array.isArray(segment.bus?.buslines) ? segment.bus.buslines : [];
+    for (const line of lines) {
+      const name = safeText(line.name, 64);
+      if (name && details.length < 6) details.push(name);
+    }
+    const railwayName = safeText(segment.railway?.name, 64);
+    if (railwayName && details.length < 6) details.push(railwayName);
   }
+  if (details.length) return details.slice(0, 5).join(" → ");
+  const walkingDistance = Number(item.walking_distance);
+  if (Number.isFinite(walkingDistance)) return `含步行 ${Math.round(walkingDistance)} 米。站点与换乘信息请在高德导航中查看。`;
+  return "站点与换乘信息请在高德导航中查看。";
+}
+
+async function route(mode, url) {
+  const origin = queryCoordinate(url, "origin");
+  const destination = queryCoordinate(url, "destination");
+  const originid = safeText(url.searchParams.get("originid"), 64);
+  const destinationid = safeText(url.searchParams.get("destinationid"), 64);
+  const common = { origin, destination, originid, destinationid };
+  let endpoint;
+  let parameters = common;
+  if (mode === "driving") endpoint = "/v3/direction/driving";
+  else if (mode === "walking") endpoint = "/v3/direction/walking";
+  else if (mode === "transit") {
+    endpoint = "/v3/direction/transit/integrated";
+    parameters = { ...common, city: safeText(url.searchParams.get("city"), 40) || "上海" };
+    const cityd = safeText(url.searchParams.get("cityd"), 12);
+    if (cityd) parameters.cityd = cityd;
+  } else throw new ApiError("route_mode_invalid", 404);
+
+  const result = await amapGet(endpoint, parameters);
+  const routeBody = result.route || {};
+  const item = mode === "transit" ? routeBody.transits?.[0] : routeBody.paths?.[0];
+  if (!item) throw new ApiError("route_not_found", 422);
+  const durationSeconds = Number(item.duration);
+  if (!Number.isFinite(durationSeconds) || durationSeconds < 0) throw new ApiError("route_invalid", 502);
+  const rawDistance = item.distance;
+  const distanceMeters = rawDistance !== undefined && Number.isFinite(Number(rawDistance)) ? Number(rawDistance) : null;
+  const rawWalkingDistance = item.walking_distance;
+  const walkingDistanceMeters = rawWalkingDistance !== undefined && Number.isFinite(Number(rawWalkingDistance))
+    ? Number(rawWalkingDistance)
+    : null;
   return {
     mode,
+    minutes: Math.max(1, Math.ceil(durationSeconds / 60)),
     durationSeconds,
     distanceMeters,
-    minutes: Math.max(1, Math.ceil(durationSeconds / 60))
-  };
-}
-
-async function queryRoutes(body) {
-  const [origin, destination] = await Promise.all([
-    resolveOrigin(body),
-    resolveDestination(body)
-  ]);
-
-  const common = {
-    origin: origin.location,
-    destination: destination.location
-  };
-  const transitCity = origin.citycode || origin.city;
-  if (!transitCity) throw new ApiError("transit_city_unknown", 422);
-  const transitParameters = { ...common, city: transitCity };
-  if (origin.citycode && destination.citycode && origin.citycode !== destination.citycode) {
-    transitParameters.cityd = destination.citycode;
-  }
-
-  const results = await Promise.all([
-    amapGet("/v3/direction/driving", common),
-    amapGet("/v3/direction/transit/integrated", transitParameters),
-    amapGet("/v3/direction/walking", common)
-  ]);
-
-  return {
-    routes: allowedModes.map((mode, index) => parseRoute(mode, results[index])),
-    origin: { location: origin.location, label: safeText(origin.formattedAddress || origin.city, 100) },
-    destination: { location: destination.location, name: safeText(destination.name || destination.formattedAddress, 120) },
+    walkingDistanceMeters,
+    summary: mode === "transit" ? transitSummary(item) : "高德路径规划估算",
     queriedAt: new Date().toISOString(),
-    source: "高德 Web 服务 API"
-  };
-}
-
-async function findNearbyHospitals(body) {
-  const location = await convertGpsLocation(body.coordinates || {});
-  const result = await amapGet("/v3/place/around", {
-    keywords: "医院",
-    location,
-    radius: 5000,
-    sortrule: "distance",
-    offset: 20,
-    page: 1,
-    extensions: "base"
-  });
-
-  return {
-    hospitals: (result.pois || []).slice(0, 20).map((poi) => ({
-      id: safeText(poi.id, 64),
-      name: safeText(poi.name, 120),
-      address: safeText(poi.address, 160),
-      location: parseAmapCoordinate(poi.location),
-      distanceMeters: Number(poi.distance),
-      city: safeText(poi.cityname, 50),
-      citycode: safeText(poi.citycode, 12),
-      area: safeText(poi.adname, 50)
-    })).filter((poi) => poi.id && poi.name && Number.isFinite(poi.distanceMeters)),
-    queriedAt: new Date().toISOString(),
-    source: "高德 Web 服务周边 POI 搜索",
-    distanceLabel: "高德返回的中心点距离"
+    source: "高德 Web 服务路径规划"
   };
 }
 
 function safeError(error) {
   if (error instanceof ApiError) {
     const messages = {
-      key_missing: "未配置高德 Web 服务 Key。当前仍可使用演示数据。",
-      address_not_found: "没有找到可用于规划的地点，请补充城市或院区信息。",
-      transit_city_unknown: "未能确认公交路线的起点城市，请补充较完整的出发地址。",
-      invalid_coordinates: "定位坐标无效，请重新获取位置或手动输入出发地。",
-      request_too_large: "请求内容过大，请检查输入。",
-      amap_route_not_found: "高德暂未返回完整的驾车、公交和步行路线。"
+      key_missing: "未配置高德 Web 服务 Key。医院搜索和真实路线不可用，演示数据仍可使用。",
+      invalid_coordinates: "地点坐标无效。请重新搜索医院或使用手动出发地。",
+      invalid_coordinate_system: "定位坐标格式无效。请重新获取位置或手动输入出发地。",
+      address_not_found: "高德没有找到可规划的出发地。请补充上海市长宁区内的街道或地标。",
+      search_scope_invalid: "医院搜索范围暂不可用，请重新搜索。",
+      route_not_found: "高德没有返回这类路线。对应卡片会使用明确标记的演示耗时。",
+      route_invalid: "高德路线数据格式不完整。对应卡片会使用明确标记的演示耗时。",
+      amap_key_or_quota: "高德服务拒绝了请求。请核对 Web 服务 Key、服务权限或账户配额。",
+      amap_unavailable: "暂时无法连接高德服务。请稍后重试，演示数据仍可使用。"
     };
-    return { status: error.status, message: messages[error.code] || "高德服务暂不可用，当前使用演示数据。" };
+    return { status: error.status, message: messages[error.code] || "高德服务暂不可用。对应路线会标记为演示数据。" };
   }
-  return { status: 500, message: "本机服务暂不可用，当前仍可使用演示数据。" };
+  return { status: 500, message: "本机服务暂不可用。路线会标记为演示数据。" };
 }
 
 function safeStaticPath(urlPath) {
@@ -328,7 +319,6 @@ function safeStaticPath(urlPath) {
     return null;
   }
   if (decodedPath.split(/[\\/]/).some((segment) => segment.startsWith("."))) return null;
-
   const requestedPath = decodedPath === "/" ? "/index.html" : decodedPath;
   const resolved = path.resolve(root, `.${requestedPath}`);
   const relative = path.relative(root, resolved);
@@ -337,30 +327,32 @@ function safeStaticPath(urlPath) {
   return resolved;
 }
 
-async function handleApi(request, response, pathname) {
+async function handleApi(request, response, url) {
+  const { pathname } = url;
   if (pathname === "/api/status" && request.method === "GET") {
     sendJson(response, 200, { amapConfigured: Boolean(key) });
     return;
   }
-
-  if (request.method !== "POST" || !["/api/amap/nearby", "/api/amap/routes"].includes(pathname)) {
-    sendJson(response, 404, { message: "接口不存在。" });
+  if (request.method !== "GET") {
+    sendJson(response, 405, { message: "此接口仅接受 GET 请求。" });
     return;
   }
   if (!isAllowedBrowserOrigin(request)) {
     sendJson(response, 403, { message: "仅接受本机页面发起的请求。" });
     return;
   }
-  if (!String(request.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
-    sendJson(response, 415, { message: "请求格式不受支持。" });
-    return;
-  }
 
   try {
-    const body = await readJsonBody(request);
-    const result = pathname === "/api/amap/nearby"
-      ? await findNearbyHospitals(body)
-      : await queryRoutes(body);
+    let result;
+    if (pathname === "/api/amap/place/search") result = await searchHospitals(url);
+    else if (pathname === "/api/amap/place/geocode") result = await geocodeOrigin(url);
+    else if (pathname === "/api/amap/route/driving") result = await route("driving", url);
+    else if (pathname === "/api/amap/route/transit") result = await route("transit", url);
+    else if (pathname === "/api/amap/route/walking") result = await route("walking", url);
+    else {
+      sendJson(response, 404, { message: "接口不存在。" });
+      return;
+    }
     sendJson(response, 200, result);
   } catch (error) {
     const safe = safeError(error);
@@ -380,7 +372,6 @@ async function handleStatic(request, response, pathname) {
     response.end("Not found");
     return;
   }
-
   let file;
   try {
     file = await fs.promises.readFile(filename);
@@ -399,20 +390,19 @@ async function handleStatic(request, response, pathname) {
 }
 
 const server = http.createServer(async (request, response) => {
-  let pathname;
+  let url;
   try {
-    pathname = new URL(request.url, `http://${host}:${port}`).pathname;
+    url = new URL(request.url, `http://${host}:${port}`);
   } catch {
     response.writeHead(400);
     response.end("Bad request");
     return;
   }
-
-  if (pathname.startsWith("/api/")) {
-    await handleApi(request, response, pathname);
+  if (url.pathname.startsWith("/api/")) {
+    await handleApi(request, response, url);
     return;
   }
-  await handleStatic(request, response, pathname);
+  await handleStatic(request, response, url.pathname);
 });
 
 server.requestTimeout = 15_000;

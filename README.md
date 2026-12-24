@@ -1,88 +1,131 @@
 # 看病出行管家
 
-手机优先的一页式预约出发计划 MVP。用户可以确认出发地、医院 / 院区和预约时间，比较路线耗时，调整到院缓冲，查看建议出发时间并勾选通用准备项。该产品方向仍是待验证假设，当前实现不代表已验证的用户需求或市场优势。
+一个面向现场演示的单页就医出行计划 MVP。首个真实案例位于上海市长宁区，围绕中山公园附近出发、搜索上海市同仁医院、预约次日 09:30 展示医院确认、路线查询、缓冲调整和出发时间倒推。
 
-## 离线演示
+产品只帮助整理交通和出门准备，不提供诊断、用药建议、急救调度或接诊状态判断。研究资料保留在 `research/`，仍是待验证假设和实施记录。
 
-打开 `index.html` 即可使用固定虚构数据完成门诊流程。也可以从仓库根目录运行静态服务器：
+## 本地演示
+
+直接打开 `index.html` 可以体验单页布局、时间计算、路线选择、缓冲调整、就诊清单和急诊辅助入口。没有 Node 代理或高德 Key 时，固定路线耗时会标明“演示数据 · 非实时”。这些数值是虚构示例，与上海长宁区的实际路线无关。
+
+也可以从仓库目录启动静态服务器：
 
 ```powershell
 python -m http.server 8000
 ```
 
-然后打开 <http://localhost:8000>。离线演示不需要 Key、登录、网络或真实地点。示例出发地“示例市·云桥小区”、医院“示例市中心医院（东院区）”以及驾车 35 分钟、公交 50 分钟、步行 130 分钟均为固定虚构值。默认公交和 30 分钟缓冲得到 08:10。页面持续标注“演示数据 · 非实时路线或医院信息”。固定耗时只用于体验交互和倒推计算。
+打开 <http://127.0.0.1:8000>。医院搜索与实时路线需要下文的 Node 代理。
 
-## 可选的高德实时路线
+## Node 代理和高德 Key
 
-实时 POI 和路线使用高德 Web 服务 API。项目没有 JavaScript 地图 SDK，也不使用 JS API Key 或浏览器安全码。Web 服务 Key 只由本机 Node 代理从 `AMAP_WEB_KEY` 环境变量读取，浏览器不会收到 Key。
+需要 Node.js 20.6 或更新版本。Key 需在高德开放平台申请 Web 服务类型。Key 只从 Node 服务的 `AMAP_WEB_KEY` 环境变量读取，浏览器只请求本机代理。
 
-需要 Node.js 20.6 或更新版本。PowerShell 中复制空值样例：
+PowerShell 首次配置时复制样例：
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-在本机编辑 `.env`，填写从高德开放平台为 Web 服务 API 申请的 Key：
+在本机编辑 `.env`，填写自己的 Web 服务 Key：
 
 ```text
-AMAP_WEB_KEY=在这里填写本地Key
+AMAP_WEB_KEY=你的本机高德Web服务Key
 ```
 
-不要把真实 Key 放入聊天、HTML、JavaScript、截图、日志或 Git。`.env` 已加入 `.gitignore`。启动本机服务：
+真实 Key 不要写进 HTML、JavaScript、README、截图或 Git。`.env` 和 `.env.*` 已忽略，只有不含值的 `.env.example` 保持跟踪。
+
+启动代理：
 
 ```powershell
 node --env-file=.env server.js
 ```
 
-打开 <http://127.0.0.1:8000>。服务只监听本机回环地址，并只代理项目需要的高德接口。不要把此开发服务或 Web 服务 Key 直接暴露到公网。生产环境需要单独部署受控代理，并按需增加访问认证和限流。
+打开 <http://127.0.0.1:8000>。代理只监听本机回环地址，只转发到代码内固定的高德 Web 服务端点。它不会记录精确坐标，不保存地点或预约信息。不要把此开发服务直接公开到公网。
 
-Windows PowerShell 也可以直接运行仓库里的 `run-local.ps1`：
+也可以运行仓库的 PowerShell 启动脚本：
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
 .\run-local.ps1
 ```
 
-脚本第一次运行时会创建空的 `.env` 并停止。填写 `AMAP_WEB_KEY` 后再次运行即可。`.env` 已被 Git 忽略，脚本不会输出 Key。
+### 判断 Key 状态
 
-### 实际数据流
+服务启动行只说明 Key“已配置”或“未配置”，不会输出 Key 值。页面调用 `GET /api/status` 读取布尔状态。缺少 Key 时，医院搜索和路线接口会返回清楚的配置错误，演示计划仍可使用。Key 已配置但无权限、配额用尽或高德暂不可用时，页面显示请求失败，并将相应路线恢复为“演示数据 · 非实时”。
 
-1. 手动地址在用户点击“查询高德路线”后，经本机代理请求高德地理编码。
-2. “使用当前位置”或“搜索附近医院”只在用户点击按钮后请求一次浏览器定位。浏览器 GPS 坐标经高德坐标转换接口从 GPS 坐标转换为高德坐标。附近搜索使用高德 `place/around`，关键词为“医院”，半径 5 公里、按距离排序、每页最多 20 条。页面显示高德返回的中心点距离和查询时间，不生成虚构 POI。
-3. 用户自己点击某个医院候选后才选定目的地。页面不根据定位自动替换用户输入的医院。
-4. 用户点击路线查询后，本机代理调用高德驾车、公交和步行路径规划接口。公交请求使用解析出的起点城市。页面显示接口耗时、路线距离、来源和查询时间，并说明耗时是估算。
-5. 用户点击“在高德地图中继续导航”后，才打开高德导航 URI。此操作会把起点和选定终点交给高德。手机端是否调起高德 App 由设备和浏览器决定。
+## 加载上海长宁区示例
 
-定位和地址仅用于本次查询。本项目不把它们写入浏览器存储、数据库或应用日志。医院 POI 不能确认急诊入口、接诊能力、床位或实时接诊状态。导航和路线耗时不保证实际到达时间。
+点击“加载长宁区示例”后，页面会填写：
 
-### 配额与失败回退
+- 出发地为“上海市长宁区中山公园附近”。
+- 医院搜索词为“上海市同仁医院”。
+- 预约时间为本地时区的明天 09:30。
+- 到院缓冲为 30 分钟。
 
-Web 服务 Key 必须由高德开放平台申请。接口配额和 QPS 应在对应账户的高德控制台“流量分析 / 配额管理”核对，本项目不假设固定配额。[高德 Key 创建说明](https://lbs.amap.com/api/webservice/guide/create-project/get-key) · [流量限制说明](https://lbs.amap.com/api/webservice/guide/tools/flowlevel)
+随后由本机代理调用高德 POI 文本搜索，并将搜索范围限制在长宁区。代码不预置医院地址、坐标或院区。如果结果没有明确匹配上海市同仁医院，页面会要求重新搜索或选择高德实际返回的其他医院。选择 POI 后会请求驾车、公交和步行路线。
 
-Key 缺失、网络错误、配额错误或高德未返回完整路线时，固定演示路线会恢复并清楚标记为演示数据。附近医院查询失败时显示无实时候选结果，用户可以手动输入地点继续体验演示计划。Key 尚未配置时，位置和实时查询按钮不可用，主流程仍可使用。
+示例出发地通过高德地理编码解析。POI 地址和经纬度直接取自当次高德搜索返回。路线耗时只有在对应路线接口成功时显示为真实查询。单个路线失败时，其他成功结果继续显示，失败路线使用虚构耗时并明确标注演示数据。
 
-## 急诊入口
+## API 与数据来源
 
-页面底部的次要入口提供 `tel:120` 和用户主动点击的高德“急诊医院”搜索链接。120 是中国大陆演示配置，其他地区需先核对当地急救号码。地图结果只是地点候选，不能证明医院已确认接诊。页面不会自动定位、拨号、分享位置、判断病情或进行急救调度。紧急情况下不需要先使用本页面。
+后端对前端提供以下只读 GET 接口：
+
+- `GET /api/amap/place/search?keywords=...&city=310105&citylimit=true` 搜索长宁区医院。
+- `GET /api/amap/place/search?keywords=医院&location=经度,纬度` 搜索用户主动定位点附近医院，半径固定为 5 公里。
+- `GET /api/amap/place/geocode?address=...` 解析手动输入的出发地。
+- `GET /api/amap/place/geocode?coordinates=经度,纬度&coordsys=gps` 转换本次授权得到的 GPS 坐标并逆地理编码。
+- `GET /api/amap/route/driving?origin=经度,纬度&destination=经度,纬度` 查询驾车路线。
+- `GET /api/amap/route/transit?origin=经度,纬度&destination=经度,纬度&city=上海` 查询公交换乘。
+- `GET /api/amap/route/walking?origin=经度,纬度&destination=经度,纬度` 查询步行路线。
+
+代理按高德文档读取 POI 的 `id`、`name`、`address`、`location` 等字段。驾车和步行读取第一条路径的 `duration` 秒、`distance` 米。公交读取第一条换乘方案的 `duration`，并在接口返回时展示步行距离或线路摘要。分钟数按秒数向上取整。耗时是路径规划估算，不保证实际到达时间。
+
+院区与 POI 必须由使用者核对。医院 POI 不证明急诊入口、当前接诊能力或预约有效性。页面没有配置高德 JS API Key，因此不会绘制假地图底图或虚构路线线条。它显示真实 POI 与路线摘要，并提供用户主动点击的高德导航链接。
+
+定位说明：只有点击“使用当前位置”或“搜索附近医院”后才调用一次浏览器定位。拒绝、超时或浏览器不支持时可以手动输入。定位不会持续监听、自动选医院、写入浏览器存储或应用日志。点击“打开高德导航”后，起点和所选医院位置会交给高德。
+
+## 建议出发时间
+
+页面始终显示计算关系：
+
+```text
+预约时间 - 路程耗时 - 到院缓冲 = 建议出发时间
+```
+
+选择路线或移动缓冲滑块会立即重算。跨日结果会显示日期。预约时间早于路线耗时和缓冲总和时，页面会显示不可行提示。
+
+## 急诊入口边界
+
+折叠的辅助入口只提供由用户主动点击的 `tel:120` 和高德“急诊医院”搜索。120 是中国大陆演示配置，部署到其他地区必须重新核验当地号码。搜索结果不能确认医院接诊状态。页面不判断病情，不自动定位、拨号、上传位置或进行急救调度，也不支持车祸自动检测。
 
 ## GitHub Pages
 
-仓库根目录的 `index.html` 可作为静态页面部署到 GitHub Pages。Pages 部署只提供离线演示，无法安全读取 Web 服务 Key 或运行本机 API 代理。不要把 Key 放到 Pages Secrets 后再编译进前端文件。
+GitHub Pages 可以托管静态离线演示，但不能安全地代理 Web 服务 Key。实时路线需要受控后端，不能将 Key 编译进前端或放进公开的静态页面。
 
-## 高德官方接口参考
+## 验证
 
-- [POI 搜索](https://lbs.amap.com/api/webservice/guide/api/search)
-- [地理与逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo)
-- [GPS 坐标转换](https://lbs.amap.com/api/webservice/guide/api/convert)
-- [驾车、公交和步行路径规划](https://lbs.amap.com/api/webservice/guide/api/direction)
-- [高德导航 URI 参数](https://lbs.amap.com/api/uri-api/guide/travel/route)
+```powershell
+node --check app.js
+node --check server.js
+node --env-file=.env server.js
+```
 
-## 文件
+没有 Key 时仍可完整体验演示路线和时间计算。真实高德搜索和路线需使用配置有效、具备相应服务权限且未超配额的 Web 服务 Key。
 
-- `index.html` 页面结构、授权说明和演示数据。
-- `styles.css` 手机与桌面布局、焦点状态和可访问性样式。
-- `app.js` 页面交互、定位授权触发、API 状态、演示回退和时间倒推。
-- `server.js` 本机静态服务器和高德 Web 服务代理。
+## 官方文档
+
+- [高德 Web 服务 POI 搜索](https://lbs.amap.com/api/webservice/guide/api/search)
+- [高德 Web 服务地理与逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo)
+- [高德 Web 服务 GPS 坐标转换](https://lbs.amap.com/api/webservice/guide/api/convert)
+- [高德 Web 服务驾车、公交和步行路径规划](https://lbs.amap.com/api/webservice/guide/api/direction)
+- [高德导航 URI 路线规划](https://lbs.amap.com/api/uri-api/guide/travel/route)
+- [高德 Web 服务 Key 申请说明](https://lbs.amap.com/api/webservice/guide/create-project/get-key)
+
+## 目录
+
+- `index.html` 页面结构与无 JS 地图 Key 的说明。
+- `styles.css` 响应式样式、状态展示、焦点状态和减少动态效果支持。
+- `app.js` 页面状态、医院确认、路线选择、导航链接和出发时间计算。
+- `server.js` Node 原生 HTTP 静态服务与高德 Web 服务代理。
 - `run-local.ps1` Windows PowerShell 启动脚本。
-- `.env.example` 不含 Key 的本机配置样例。
-- `research/` 需求证据、急诊边界、用户验证和 MVP 执行计划。
+- `.env.example` 本机 Key 配置说明，不含 Key。
+- `research/` 需求、竞品、急诊边界、来源与验证计划。
