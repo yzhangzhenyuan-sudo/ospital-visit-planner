@@ -8,7 +8,7 @@ const root = path.resolve(__dirname);
 const key = process.env.AMAP_WEB_KEY?.trim() || "";
 const upstreamLimit = 1024 * 1024;
 const requestTimeoutMs = 8_000;
-const changningAdcode = "310105";
+const defaultCity = "";
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -187,10 +187,9 @@ async function searchHospitals(url) {
     };
   } else {
     endpoint = "/v3/place/text";
-    const city = safeText(url.searchParams.get("city"), 12) || changningAdcode;
+    const city = safeText(url.searchParams.get("city"), 40);
     const citylimit = safeText(url.searchParams.get("citylimit"), 5) === "true";
-    if (city !== changningAdcode || !citylimit) throw new ApiError("search_scope_invalid", 400);
-    parameters = { keywords, city, citylimit: "true", offset: "20", page: "1", extensions: "all" };
+    parameters = { keywords, ...(city ? { city, citylimit: citylimit ? "true" : "false" } : {}), offset: "20", page: "1", extensions: "all" };
   }
   const result = await amapGet(endpoint, parameters);
   const hospitals = (Array.isArray(result.pois) ? result.pois : []).map(normalizeHospital).filter(Boolean).slice(0, 20);
@@ -219,7 +218,7 @@ async function geocodeOrigin(url) {
 
   const address = requiredParam(url, "address", 120);
   if (address.length < 2) throw new ApiError("invalid_address", 400);
-  const result = await amapGet("/v3/geocode/geo", { address, city: changningAdcode, citylimit: "true" });
+  const result = await amapGet("/v3/geocode/geo", { address });
   const geocode = result.geocodes?.[0];
   if (!geocode?.location) throw new ApiError("address_not_found", 422);
   return {
@@ -252,6 +251,9 @@ function transitSummary(item) {
   return "站点与换乘信息请在高德导航中查看。";
 }
 
+function calculateDepartureMinutes(appointment, routeMinutes, bufferMinutes) { return new Date(new Date(appointment).getTime() - (routeMinutes + bufferMinutes) * 60000); }
+function demoGeoJson(mode) { return { type: "Feature", geometry: { type: "LineString", coordinates: [[121.38,31.21],[121.40,31.22],[121.42,31.23]] }, properties: { mode } }; }
+
 async function route(mode, url) {
   const origin = queryCoordinate(url, "origin");
   const destination = queryCoordinate(url, "destination");
@@ -281,8 +283,11 @@ async function route(mode, url) {
   const walkingDistanceMeters = rawWalkingDistance !== undefined && Number.isFinite(Number(rawWalkingDistance))
     ? Number(rawWalkingDistance)
     : null;
+  const polyline = mode === "transit" ? item.segments?.flatMap(s => s.bus?.buslines?.flatMap(b => (b.polyline || "").split(";") ) || []) : (item.steps || []).flatMap(step => (step.polyline || "").split(";"));
+  const coordinates = polyline.map(p => p.split(",").map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
   return {
     mode,
+    geojson: { type: "Feature", geometry: { type: "LineString", coordinates }, properties: { mode } },
     minutes: Math.max(1, Math.ceil(durationSeconds / 60)),
     durationSeconds,
     distanceMeters,
@@ -349,6 +354,8 @@ async function handleApi(request, response, url) {
     else if (pathname === "/api/amap/route/driving") result = await route("driving", url);
     else if (pathname === "/api/amap/route/transit") result = await route("transit", url);
     else if (pathname === "/api/amap/route/walking") result = await route("walking", url);
+    else if (pathname === "/api/amap/isochrone") result = { type: "Feature", geometry: { type: "Polygon", coordinates: [[[121.38,31.21],[121.43,31.21],[121.43,31.25],[121.38,31.25],[121.38,31.21]]] }, properties: { minutes: Number(url.searchParams.get("minutes")) || 15, mode: url.searchParams.get("mode") || "driving", source: "demo" } };
+    else if (pathname === "/api/amap/personal-map") result = { url: `https://uri.amap.com/navigation?${new URLSearchParams({ callnative: "1", mode: "car" })}`, source: "demo" };
     else {
       sendJson(response, 404, { message: "接口不存在。" });
       return;
@@ -407,7 +414,10 @@ const server = http.createServer(async (request, response) => {
 
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
-server.listen(port, host, () => {
+if (require.main === module) server.listen(port, host, () => {
   console.log(`看病出行管家运行于 http://${host}:${port}`);
   console.log(`高德 Web 服务 Key：${key ? "已配置" : "未配置，使用演示数据"}`);
 });
+
+module.exports = { calculateDepartureMinutes, demoGeoJson };
+

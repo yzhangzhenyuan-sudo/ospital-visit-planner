@@ -31,7 +31,6 @@
   const modeNames = new Map([["drive", "驾车"], ["transit", "公交"], ["walk", "步行"]]);
   const amapModes = new Map([["drive", "car"], ["transit", "bus"], ["walk", "walk"]]);
   const dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const fullDateFormatter = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
   const shortDateFormatter = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "short" });
   const queryTimeFormatter = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
@@ -97,16 +96,7 @@
     return value.replace(/[\s·（）()【】\[\]，,。]/g, "").toLowerCase();
   }
 
-  function isExplicitTongrenHospital(hospital) {
-    const normalizedName = normalizedHospitalName(hospital.name);
-    const officialNameMatch = normalizedName.includes("同仁医院");
-    const nonHospitalPoi = ["停车", "车场", "门诊", "科室", "体检中心", "急诊", "教学中心", "旧址", "入口"]
-      .some((term) => normalizedName.includes(normalizedHospitalName(term)));
-    const hospitalCategoryMatch = hospital.typecode.startsWith("0901")
-      || hospital.type.includes("综合医院")
-      || normalizedName.includes("院区");
-    return officialNameMatch && hospitalCategoryMatch && !nonHospitalPoi;
-  }
+  function isHospitalMatch(hospital) { const n = normalizedHospitalName(hospital.name || ""); return (hospital.typecode?.startsWith("0901") || /医院|医疗|门诊/.test(n)) && !/停车|车场|入口|科室/.test(n); }
 
   function localTimeLabel(date) {
     return dateTimeFormatter.format(date);
@@ -148,7 +138,7 @@
   function updateDepartureLabels() {
     const appointment = new Date(appointmentInput.value);
     if (!appointmentInput.value || Number.isNaN(appointment.getTime())) return;
-    const departure = new Date(appointment.getTime() - (Number(selectedRoute().dataset.minutes || fallbackMinutes.get(selectedRoute().dataset.mode)) + Number(bufferInput.value)) * 60_000);
+    const departure = new Date(appointment.getTime() - ((state.routes.get(selectedRoute().dataset.mode)?.minutes ?? fallbackMinutes.get(selectedRoute().dataset.mode)) + Number(bufferInput.value)) * 60_000);
     $("#departure-day").textContent = shortDateFormatter.format(departure);
   }
 
@@ -241,8 +231,7 @@
       params.set("location", location);
       params.set("radius", "5000");
     } else {
-      params.set("city", "310105");
-      params.set("citylimit", "true");
+      
     }
     return `/api/amap/place/search?${params.toString()}`;
   }
@@ -263,14 +252,14 @@
     state.selectedHospital = null;
     queryRoutesButton.disabled = true;
     invalidateRoutes("正在搜索医院，路线暂显示演示数据。");
-    setStatus(searchStatus, nearbyLocation ? "正在搜索当前位置附近的医院…" : "正在高德搜索长宁区医院…", "loading");
+    setStatus(searchStatus, nearbyLocation ? "正在搜索当前位置附近的医院…" : "正在高德搜索医院…", "loading");
     try {
       const result = await requestJson(buildSearchUrl({ keyword, location: nearbyLocation }));
       renderSearchResults(result.hospitals, result.queriedAt);
       setStatus(searchStatus, `高德返回 ${result.hospitals.length} 条医院候选。请核对名称和院区后再选择。`, "success");
 
       if (autoSelectExact) {
-        const exact = result.hospitals.find(isExplicitTongrenHospital);
+        const exact = result.hospitals.find(isHospitalMatch) || result.hospitals[0];
         if (!exact) {
           setStatus(searchStatus, "高德结果中没有明确匹配“上海市同仁医院”的 POI。请重新搜索或从真实返回结果中选择医院。", "error");
           return result;
@@ -388,6 +377,7 @@
   }
 
   function renderRoute(mode, data) {
+    if (data.geojson) { const current=state.routes.get(mode); if (current) current.geojson=data.geojson; }
     state.routes.set(mode, data);
     const card = routeCard(mode);
     card.classList.remove("is-pending");
@@ -605,3 +595,4 @@
   updateChecklist();
   checkService();
 })();
+
