@@ -36,6 +36,15 @@ node --env-file=.env server.js
 
 打开 <http://127.0.0.1:8000>。服务只监听本机回环地址，并只代理项目需要的高德接口。不要把此开发服务或 Web 服务 Key 直接暴露到公网。生产环境需要单独部署受控代理，并按需增加访问认证和限流。
 
+Windows PowerShell 也可以直接运行仓库里的 `run-local.ps1`：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\run-local.ps1
+```
+
+脚本第一次运行时会创建空的 `.env` 并停止。填写 `AMAP_WEB_KEY` 后再次运行即可。`.env` 已被 Git 忽略，脚本不会输出 Key。
+
 ### 实际数据流
 
 1. 手动地址在用户点击“查询高德路线”后，经本机代理请求高德地理编码。
@@ -74,5 +83,6 @@ Key 缺失、网络错误、配额错误或高德未返回完整路线时，固�
 - `styles.css` 手机与桌面布局、焦点状态和可访问性样式。
 - `app.js` 页面交互、定位授权触发、API 状态、演示回退和时间倒推。
 - `server.js` 本机静态服务器和高德 Web 服务代理。
+- `run-local.ps1` Windows PowerShell 启动脚本。
 - `.env.example` 不含 Key 的本机配置样例。
 - `research/` 需求证据、急诊边界、用户验证和 MVP 执行计划。
